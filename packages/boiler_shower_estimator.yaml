@@ -1,0 +1,88 @@
+# Display-only adaptation. No devices, scripts, services, or automations.
+input_number:
+  bwe_cloud_cover:
+    name: Boiler estimator · average cloud cover
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: box
+  bwe_uv_max:
+    name: Boiler estimator · maximum UV index today
+    min: 0
+    max: 20
+    step: 0.1
+    mode: box
+  bwe_heating_minutes:
+    name: Boiler estimator · total electric heating minutes today
+    min: 0
+    max: 1440
+    step: 1
+    unit_of_measurement: min
+    mode: box
+  bwe_used_showers:
+    name: Boiler estimator · showers already used today
+    min: 0
+    max: 100
+    step: 0.1
+    mode: box
+  bwe_carryover_showers:
+    name: Boiler estimator · morning carryover
+    min: 0
+    max: 20
+    step: 0.1
+    mode: box
+  bwe_sunny_showers:
+    name: Boiler estimator · showers from a full sunny day
+    min: 0
+    max: 20
+    step: 0.1
+    mode: box
+  bwe_showers_per_heat_hour:
+    name: Boiler estimator · showers per electric heating hour
+    min: 0
+    max: 20
+    step: 0.1
+    mode: box
+  bwe_estimate_cap:
+    name: Boiler estimator · maximum modeled showers
+    min: 1
+    max: 40
+    step: 0.1
+    mode: box
+
+input_boolean:
+  bwe_weather_sample_available:
+    name: Boiler estimator · cloud cover sample available
+  bwe_rained_today:
+    name: Boiler estimator · rained today
+
+template:
+  - sensor:
+      - name: Boiler estimated showers remaining
+        unique_id: bwe_estimated_showers_remaining_01
+        icon: mdi:shower-head
+        unit_of_measurement: "showers"
+        state: >-
+          {% set cloud = states('input_number.bwe_cloud_cover')|float(50) if is_state('input_boolean.bwe_weather_sample_available','on') else 50 %}
+          {% set uv = states('input_number.bwe_uv_max')|float(0) %}
+          {% set rain = 30 if is_state('input_boolean.bwe_rained_today','on') else 0 %}
+          {% set score = [0, [100, 100 - cloud - (20 if uv < 5 else 0) - rain]|min]|max %}
+          {% set frac = [0, [1, (now().hour + now().minute / 60 - 10) / 6]|min]|max %}
+          {% set heat = states('input_number.bwe_heating_minutes')|float(0) %}
+          {% set carry = states('input_number.bwe_carryover_showers')|float(0) %}
+          {% set solar = states('input_number.bwe_sunny_showers')|float(0) %}
+          {% set per_hour = states('input_number.bwe_showers_per_heat_hour')|float(0) %}
+          {% set used = states('input_number.bwe_used_showers')|float(0) %}
+          {% set cap = states('input_number.bwe_estimate_cap')|float(8) %}
+          {% set estimate = carry + score / 100 * solar * frac + heat / 60 * per_hour - used %}
+          {{ [0, [cap, estimate]|min]|max|round(1) }}
+        availability: >-
+          {{ has_value('input_number.bwe_heating_minutes')
+             and has_value('input_number.bwe_used_showers')
+             and has_value('input_number.bwe_carryover_showers')
+             and has_value('input_number.bwe_sunny_showers')
+             and has_value('input_number.bwe_showers_per_heat_hour')
+             and has_value('input_number.bwe_estimate_cap')
+             and (states('input_number.bwe_sunny_showers')|float(0) > 0
+                  or states('input_number.bwe_showers_per_heat_hour')|float(0) > 0) }}
